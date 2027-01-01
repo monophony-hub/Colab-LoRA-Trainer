@@ -15,6 +15,7 @@ Google Drive 上の画像データから、WD14 による自動タグ付け、�
 - SDXL U-Net の LoRA 学習、アスペクト比に応じたバケット処理。
 - fp16 / AdamW8bit / gradient checkpointing / latents・text encoder outputs のディスクキャッシュによる省メモリ化。
 - 学習途中の safetensors と学習状態を Drive に保存。
+- 学習済みの標準LoRAの固定Rank圧縮・拡張（QR-SVD、学習不要、元ファイルは保持）。
 
 Illustrious 固有の学習アルゴリズムではなく、SDXL 用の学習方式を使用しています。他の対応 SDXL チェックポイントや画風 LoRA にも応用できますが、動作・品質を確認したのは Illustrious 系のキャラクター学習です。SD1.5、FLUX 等には対応していません。
 
@@ -119,7 +120,7 @@ Character、Run_Name は英数字・アンダースコア等の扱いやすい�
 | Repeats | 10 | 10 | 1エポック中の画像の繰り返し数 |
 | Total_Steps | 100 | 2000 | 学習の目標ステップ数（再開時の既知の注意点は後述） |
 | Save_Every | 50 | 200 | 途中保存するステップ間隔 |
-| Rank | 32 | 32 | LoRA の表現容量 |
+| Rank | 32 | 32 | LoRA の表現容量（4 / 8 / 16 / 32 / 64） |
 | Alpha | 16 | 16 | LoRA のスケーリング係数 |
 | LR | 0.0001 | 0.0001 | 学習率 |
 | Seed | 42 | 42 | 乱数シード |
@@ -147,6 +148,7 @@ Character、Run_Name は英数字・アンダースコア等の扱いやすい�
 | 8 | 学習設定 | 新規学習なら Mode=new、Resume_Path と Weights_Path は空欄 |
 | 9 | 学習開始 | Start_Training=True にして実行 |
 | 10 | 結果確認 | 保存済み LoRA と再開用 state の一覧を表示 |
+| 11 | Rank変換（任意） | 学習済みLoRAの圧縮・拡張。学習とは独立 |
 
 セル7以降を実行する前に、セル5・6でキャプションが適切か確認してください。セル9のログでエラーが出た場合は、最後の RuntimeError だけでなくその前にある原因メッセージも確認します。
 
@@ -299,6 +301,41 @@ LoRA/
 - 画像が崩れる、特定の表情や服に固定される等の過学習がないか。
 
 最終ステップが常に最良とは限りません。例えば 600、1000、1400、最終モデルなどを比較して、目的に合うものを選びます。
+
+### Rankの圧縮・拡張（セル11・任意）
+
+学習済みの標準kohya LoRAを、学習せずに別の固定Rankへ変換できます。
+sd-scripts v0.13.1 の `networks/resize_lora.py` のQR-SVDを利用します。全層を指定Rankにそろえるため、上流のRank変換処理全体ではなく、QR-SVD関数を使用しています。
+
+1. 新しいColabセッションではセル1・2を実行します。既に環境構築済みならそのままセル11を使えます。セル3～10、ベースモデルのダウンロード、画像データは不要です。現行の環境構築はGPUランタイムを要求します。
+2. 以下のパラメータを設定し、`Start_Conversion=True` でセル11を実行します。
+
+| パラメータ | 初期値 | 説明 |
+| --- | --- | --- |
+| LoRA_Path | 空欄 | Drive等にある変換元の `.safetensors` の絶対パス。stateフォルダは不可 |
+| New_Rank | 8 | 4 / 8 / 16 / 32 / 64。元より小さければ圧縮、大きければ拡張 |
+| Save_Precision | fp16 | fp16 / bf16 / float（float32） |
+| Conversion_Device | cpu | cpu / cuda。変換のみCPUで実行可能 |
+| Start_Conversion | False | Trueにした場合のみ実行 |
+
+保存先は `Root/rank_converted/<元ファイル名>_rank<Rank>_<UTC日時>/<元ファイル名>_rank<Rank>.safetensors` です。変換前後のRank・Alpha・ファイル容量・重み差分のノルム保持率を表示します。毎回別フォルダに保存し、元LoRAや学習用stateは変更しません。
+
+**変換時の注意**
+
+- 固定Rank・共通のAlpha/Rank比を持つ通常のkohya LoRAを対象とします。U-Net、標準Text Encoder重みを変換できます。可変Rank・層別Alpha・DoRA・LyCORIS等は非対応です。対象Rankが層の次元を超える場合や不正な重みはエラーになります。
+- Alpha/Rank比を維持します。例えばRank 32 / Alpha 16をRank 8へ変換するとAlpha 4、Rank 8 / Alpha 4をRank 32へ変換するとAlpha 16になります。
+- 圧縮は小さい特異値の成分を削減する非可逆変換です。拡張は既存の重み差分を保存精度の丸め誤差の範囲で維持し、追加学習可能な余地を増やします。圧縮で失われた情報は拡張しても復元しません。
+- ノルム保持率は保存精度への丸め前の数学的な値であり、画像品質の保持率ではありません。元LoRAと変換先を同じSeed・プロンプト・強度で比較してください。元の学習ステップ等のメタデータは履歴として残します。
+- 同じ保存精度なら主な重み容量はRankにほぼ比例しますが、Alphaやメタデータも含むため容量比は厳密には一致しません。
+
+**変換後のLoRAから追加学習する場合**
+
+- 新しい `Run_Name`、元と同じベースモデル・Triggerを使い、セル1の `Rank` と `Alpha` を変換後の値に設定してください。
+- セル8で `Mode=weights`、`Weights_Path` に変換後ファイルを指定します。既存の検査に従い、セル9で新しい追加学習を開始します。
+- 現行Notebookの学習・weightsモードはU-Netのみ、Alphaは整数1～Rankです。Text Encoderを含む変換結果や、Alphaがこの範囲にない変換結果はそのまま追加学習できません（生成用には使用可能な場合があります）。
+- optimizerやスケジューラのstateは変換しません。元のstateから異なるRankで `resume` することはできません。元のRankでの厳密な再開と区別してください。
+
+新機能の構文・保存処理（模擬変換）・QR-SVDの数学的性質（NumPyによる再現）は確認済みですが、実際のColabのPyTorch/GPU環境と実LoRAによる生成・追加学習は未検証です。
 
 ## 6. 学習データの作り方
 
