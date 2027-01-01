@@ -21,6 +21,17 @@ Illustrious 固有の学習アルゴリズムではなく、SDXL 用の学習方
 > [!IMPORTANT]
 > Colab の環境や依存ライブラリは変化します。この Notebook は sd-scripts v0.13.1 を使用します。無料枠の T4 での動作実績はありますが、将来の Colab 環境での動作や必要な RAM を保証するものではありません。
 
+## 学習設計・品質改善ガイド
+
+Notebook の操作手順に加え、SDXL / Illustrious LoRA の目的別データセット、キャプション、パラメータ、症状別対処を調査出典と実証レベル付きで整理しています。
+
+- [総合ガイド（学習設定と追加学習）](docs/LORA_TRAINING_GUIDE.md)
+- [目的別データセット・キャプション](docs/DATASET_CAPTION_GUIDE.md)
+- [トラブルシューティング・評価・比較実験](docs/LORA_EVALUATION.md)
+- [調査出典と実証レベル](docs/LORA_REFERENCES.md)
+
+推奨する初回試験値は未検証の仮説として区別しています。
+
 ## 1. 準備
 
 ### Google Colab
