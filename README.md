@@ -200,6 +200,27 @@ Resume_Path に指定するのは .safetensors ファイルではなく、末尾
 
 weights はオプティマイザ等を復元しないため、resume と同じ厳密な継続学習ではありません。学習条件を変更して追加学習したい場合などに使います。
 
+### 完成済みLoRAから追加学習する（背面・衣装・構図の補強）
+
+この用途では **Mode = `weights`** を使用します。現行Notebookはsd-scriptsの `--network_weights` に対応しており、完成済みLoRAを初期値として追加学習できます。元のLoRAや既存runは上書きしません。
+
+1. 元の学習データに新しい背面画像とキャプション（例: `from behind`）を加えたデータセットを用意。背面だけに偏らず正面・側面も含めます。
+2. セル1: `Character` と `Trigger` は元と同じ、`Civitai_URL` は**同一ベースモデル・バージョン**。新しい `Run_Name`（例: `run02_back`）を指定。
+3. `Total_Steps = 400`（**追加するステップ数**。元の2000を足して2400にする必要はありません）、`Save_Every = 100`、`LR = 0.00005` など少量・低学習率から試します。元LoRAの `Rank` / `Alpha` は変更しません。
+4. セル1～7で準備します。セル4で既存キャプションは上書きされないため、新画像のタグをチェックしてください。
+5. セル8: `Mode = "weights"`、`Weights_Path` に**元runのLoRAファイルそのもの**を指定。例:
+
+   ```text
+   /content/drive/MyDrive/LoRA/output/charaA/run01/attempt_YYYYMMDD_HHMMSS_xxxxxx/charaA.safetensors
+   ```
+
+6. セル8でファイル・U-Net LoRA形式・Rank/Alphaの検査が通り、`--network_weights` が表示されることを確認。セル9で `Start_Training=True`。
+7. セル10で新しい `run02_back` のsafetensorsを確認し、**同じSeed・プロンプトで正面と背面の両方**を元LoRAと比較します。
+
+**重要:** weightsモードではoptimizer・スケジューラ・累積ステップは引き継ぎません。新しい `Total_Steps` をゼロから実行します。したがって、Colab切断後に同じ学習を厳密に再開する `resume` とは異なります。学習元ファイルのRank/Alphaに合わせないとエラーになります。背面だけを学習すると正面が劣化する可能性があるため、旧画像を混ぜてください。
+
+学習元LoRAは、セル10のファイル一覧からコピーできます。**末尾が `-state` のフォルダではありません。** モデル形式に異常がある場合はセル8で止まるようにしています。実際のGPU学習と生成結果はColab側で確認してください。
+
 ### 既知の注意点：再開時のステップ数
 
 現在の sd-scripts v0.13.1 と Notebook の再開設定（--resume / --skip_until_initial_step）では、再開後の進捗バーや保存ファイルのステップ番号が、実際の累積更新数と一致しないことが確認されています。
